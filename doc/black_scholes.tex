@@ -1,0 +1,536 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=0.9in,top=0.82in,bottom=0.85in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,booktabs,xcolor,listings,pgfplots}
+\usepackage[colorlinks=true,linkcolor=teal!55!black,citecolor=teal!55!black,
+  urlcolor=teal!55!black,pdfauthor={},pdftitle={The Black-Scholes equation and its numerical solution}]{hyperref}
+\pgfplotsset{compat=1.18}
+\definecolor{ink}{HTML}{173E4C}
+\definecolor{accent}{HTML}{006F73}
+\definecolor{rust}{HTML}{AF4A29}
+\definecolor{papergray}{HTML}{F3F6F6}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt plus 1pt minus 1pt}
+\newcommand{\pos}[1]{\left(#1\right)^{+}}
+\newcommand{\op}{\mathcal L}
+\lstset{language=Python,basicstyle=\ttfamily\small,keywordstyle=\color{ink}\bfseries,
+  commentstyle=\color{accent},stringstyle=\color{accent},backgroundcolor=\color{papergray},
+  showstringspaces=false,columns=fullflexible,keepspaces=true,frame=single,
+  rulecolor=\color{papergray},framesep=5pt,xleftmargin=6pt,xrightmargin=6pt,
+  aboveskip=7pt,belowskip=7pt}
+\begin{document}
+
+{\LARGE\bfseries\color{ink} The Black--Scholes equation\\[3pt]
+and its numerical solution\par}
+\medskip
+The \emph{spot price} $S_t$ is the market price of one share of the
+underlying stock at time $t$, measured here in dollars per share. Take
+$t=0$ as today and $T$ as the option's expiry. We observe $S_0$ today and
+learn $S_T$ at expiry. A European call on one share gives its holder
+the right to buy that share for a fixed price $K$ at $T$. Its payoff is
+$(S_T-K)^+=\max(S_T-K,0)$.
+
+\section{Why a hedge determines the price}
+Suppose $S_0=\$100$, the strike is $K=\$100$, and the call expires tomorrow.
+If $S_T=\$110$, the call pays \$10. If $S_T=\$90$, it pays zero. Suppose
+these are the only two outcomes and interest and dividends are zero. Buy
+half a share and borrow \$45. The positions are worth
+\begin{center}
+\begin{tabular}{lrrr}
+\toprule
+ & Today & Stock rises to \$110 & Stock falls to \$90\\
+\midrule
+Half a share     & \$50 & \$55 & \$45\\
+Loan balance     & $-\$45$ & $-\$45$ & $-\$45$\\
+\midrule
+Portfolio value  & \$5 & \$10 & \$0\\
+\bottomrule
+\end{tabular}
+\end{center}
+Why half a share? Across outcomes, the call payoff changes by \$10 and the
+stock price by \$20. Their ratio, $10/20=1/2$, is the stock holding that
+matches the change. The loan then matches the level of the payoff. This
+portfolio costs \$5 and delivers exactly what the call promises. If the call
+and portfolio had different prices, buying the cheaper one and selling the
+dearer one would leave cash today with zero net obligation tomorrow.
+
+\subsection*{From two outcomes to continuous trading}
+In the pricing function $V(S,t)$, $S$ is a possible spot price at time $t$.
+For example, $V(100,t)$ is the value of the call if a share trades for \$100
+at that time. Along the stock's actual price path the call is worth $V(S_t,t)$.
+The slope $V_S=\partial V/\partial S$ measures how the option value changes
+as the share price varies with $t$ held fixed.
+
+Assume continuous frictionless trading, zero dividends, a common borrowing
+and lending rate $r$, and constant volatility $\sigma>0$. Model the stock by
+$dS_t=\mu S_t\,dt+\sigma S_t\,dW_t$, where $W_t$ is Brownian motion and
+$\mu$ is the stock's expected rate of return. The random move has size
+$\sqrt{dt}$, so its square contributes at order $dt$. It\^o's formula gives,
+with all derivatives evaluated at $(S_t,t)$,
+\begin{equation}
+ dV(S_t,t)=V_S\,dS_t + \left(V_t+\tfrac12\sigma^2 S_t^2 V_{SS}\right)dt .
+ \label{eq:optiongain}
+\end{equation}
+Hold $\Delta$ shares and leave $V(S_t,t)-\Delta S_t$ in the bank. Each
+rebalance is funded from that account, so the portfolio gains
+$\Delta\,dS_t+r[V(S_t,t)-\Delta S_t]\,dt$. Choosing $\Delta=V_S$ matches
+the option's exposure to the stock move. Cancel the common $V_S\,dS_t$
+and divide by $dt$. At any spot $S$ the remaining terms satisfy
+\[
+ \underbrace{V_t+\tfrac12\sigma^2 S^2 V_{SS}}_{\text{time and curvature of the option}}
+ =\underbrace{r(V-SV_S)}_{\text{interest on the cash balance}} .
+\]
+Rearrangement gives $V_t+\tfrac12\sigma^2 S^2V_{SS}+rS V_S-rV=0$.
+The expected return $\mu$ disappears because both positions experience the
+same stock move. The curvature $V_{SS}=\partial^2 V/\partial S^2$ survives
+because the option's slope itself changes with the share price.
+
+\clearpage
+\section{From the PDE to the call formula}
+Suppose each share also pays dividends at a constant continuous yield $q$.
+Here $S$ is the quoted share price and the shareholder receives dividends separately.
+A holding of $V_S$ shares earns an additional $qSV_S\,dt$. Adding this
+income to the portfolio gain gives the equation used in the solver
+\cite{blackscholes,merton},
+\begin{equation}
+ \boxed{V_t+\tfrac12\sigma^2 S^2V_{SS}+(r-q)S V_S-rV=0,}
+ \qquad V(S,T)=(S-K)^+ .
+ \label{eq:pde}
+\end{equation}
+The terminal condition specifies a payoff for every possible expiry price
+$S$. Substituting the realized $S_T$ gives the actual payment $V(S_T,T)$.
+The same PDE prices a European put with payoff $(K-S)^+$ and the corresponding
+put boundaries. For a derivation using the stock and bank account, see
+\href{https://www.columbia.edu/~mh2078/FoundationsFE/BlackScholes.pdf}{Martin Haugh,
+\emph{The Black-Scholes Model}, \S 1, equations (1)--(8)}.
+
+\subsection*{Why a normal distribution appears}
+Let $\tau=T-t$ be time to expiry and $u(S,\tau)=V(S,T-\tau)$. Then
+\begin{equation}
+ u_\tau=\op u,\qquad \op u=D S^2u_{SS}+(r-q)S u_S-r u,\qquad
+ D=\tfrac12\sigma^2,\qquad u(S,0)=(S-K)^+ .
+ \label{eq:operator}
+\end{equation}
+Put $x=\log(S/K)$ and $f(x,\tau)=u(Ke^x,\tau)$. The chain rule gives
+$Su_S=f_x$ and $S^2u_{SS}=f_{xx}-f_x$. Substitution yields
+\[
+ f_\tau=D f_{xx}+(r-q-D)f_x-rf .
+\]
+Shift the coordinate to $y=x+(r-q-D)\tau$ and write
+$f(x,\tau)=e^{-r\tau}w(y,\tau)$. The shift absorbs the first derivative and
+the discount factor absorbs the last term. What remains is the heat equation
+$w_\tau=Dw_{yy}$ on the real line, with $w(y,0)=K(e^y-1)^+$.
+
+The heat kernel averages this payoff over a normal displacement $\nu Z$, where
+$\nu=\sigma\sqrt{\tau}$ and $Z$ has standard normal density $\phi$ and
+distribution function $\Phi$. Only $y+\nu Z>0$ contributes. Set $d_2=y/\nu$ and
+$d_1=d_2+\nu$. For $S>0$ and $\tau>0$, this gives
+\[
+ u=Ke^{-r\tau}\int_{-d_2}^{\infty}(e^{y+\nu z}-1)\phi(z)\,dz .
+\]
+The constant term integrates to $\Phi(d_2)$. For the exponential term,
+completing the square gives $e^{\nu z}\phi(z)=e^{\nu^2/2}\phi(z-\nu)$.
+The shifted integral is $\Phi(d_1)$, and $Ke^{y+\nu^2/2-r\tau}=Se^{-q\tau}$.
+Hence the call price is
+\begin{equation}
+ \boxed{u(S,\tau)=Se^{-q\tau}\Phi(d_1)-Ke^{-r\tau}\Phi(d_2),}\quad
+ d_2=\frac{\log(S/K)+(r-q-\sigma^2/2)\tau}{\sigma\sqrt{\tau}} .
+ \label{eq:call}
+\end{equation}
+
+\subsection*{What the numerical grid needs at its edges}
+At $S=0$ the stock stays at zero and the call is worthless. Far above the
+strike, both normal probabilities tend to one. Choose $S_{\max}$ as the
+largest share price on the numerical grid. At the two edges the solver uses
+\begin{equation}
+ u(0,\tau)=0,\qquad u(S_{\max},\tau)\approx S_{\max}e^{-q\tau}-Ke^{-r\tau}.
+ \label{eq:bc}
+\end{equation}
+It starts with the payoff at $\tau=0$ and marches to today's price at
+$\tau=T$. The domain test on page~\pageref{sec:verify} checks the approximation
+at the upper edge.
+
+\clearpage
+\section{Deriving the finite-difference scheme}
+
+\subsection*{1. Start from the Black--Scholes PDE}
+For a stock price $S$ in dollars per share, the option value $V(S,t)$ solves
+\[
+ V_t+\tfrac12\sigma^2 S^2 V_{SS}+(r-q)S V_S-rV=0 .
+\]
+We know the call payoff at expiry $T$. Set $\tau=T-t$ and
+$u(S,\tau)=V(S,T-\tau)$ so that $u_\tau=-V_t$. We can now step forward
+from $\tau=0$ using
+\begin{equation}
+ u_\tau=\tfrac12\sigma^2 S^2 u_{SS}+(r-q)S u_S-r u,
+ \qquad u(S,0)=(S-K)^+ .
+ \label{eq:fdpde}
+\end{equation}
+Divide $[0,S_{\max}]$ into $M$ equal intervals of width $h=S_{\max}/M$.
+At a fixed $\tau$, write $u_i=u(s_i,\tau)$ for the exact value at the grid
+price $s_i=ih$. The following substitutions apply at $i=1,\ldots,M-1$.
+
+\subsection*{2. Replace the second derivative}
+Adding the Taylor expansions at $s_i+h$ and $s_i-h$ cancels the odd powers
+of $h$. After subtracting $2u_i$ and dividing by $h^2$, we get
+\[
+ u_{SS}(s_i,\tau)=\frac{u_{i+1}-2u_i+u_{i-1}}{h^2}+O(h^2).
+\]
+With this substitution, \eqref{eq:fdpde} still contains $u_S$ and reads
+\[
+ \frac{du_i}{d\tau}=
+ \frac{\sigma^2s_i^2}{2h^2}(u_{i+1}-2u_i+u_{i-1})
+ +(r-q)s_i\,u_S(s_i,\tau)-r u_i+O(h^2).
+\]
+
+\subsection*{3. Replace the first derivative}
+Subtracting the same Taylor expansions cancels the even powers. Hence
+\[
+ u_S(s_i,\tau)=\frac{u_{i+1}-u_{i-1}}{2h}+O(h^2).
+\]
+Both differences are second-order accurate wherever $u$ is sufficiently
+smooth. Inserting this approximation for $u_S$ and dropping the truncation
+terms gives an ODE for the numerical values $U_i(\tau)\approx u_i$,
+\[
+ \frac{dU_i}{d\tau}=
+ \underbrace{\frac{\sigma^2s_i^2}{2h^2}}_{D_i}(U_{i+1}-2U_i+U_{i-1})
+ +\underbrace{\frac{(r-q)s_i}{2h}}_{B_i}(U_{i+1}-U_{i-1})-rU_i .
+\]
+
+\subsection*{4. Collect the coefficients of the three grid values}
+The diffusion term contributes $(D_i,-2D_i,D_i)$ to the left, center, and
+right nodes. The drift contributes $(-B_i,0,B_i)$, and discounting adds $-r$
+at the center. Adding by node and using $s_i/h=i$ gives
+\begin{equation}
+ \frac{dU_i}{d\tau}=(\op_h U)_i=a_iU_{i-1}+b_iU_i+c_iU_{i+1},
+ \label{eq:stencil}
+\end{equation}
+\[
+ \begin{aligned}
+ a_i&=D_i-B_i=\tfrac12\bigl(\sigma^2 i^2-(r-q)i\bigr),\\
+ b_i&=-2D_i-r=-\sigma^2 i^2-r,\\
+ c_i&=D_i+B_i=\tfrac12\bigl(\sigma^2 i^2+(r-q)i\bigr).
+ \end{aligned}
+\]
+As a sign check, $a_i+b_i+c_i=-r$. A price curve that is locally constant
+has zero slope and curvature, leaving only discounting.
+
+\clearpage
+\subsection*{5. Advance in time with Crank--Nicolson or backward Euler}
+Let $\delta=\tau_{n+1}-\tau_n$ and $U_i^n\approx u(s_i,\tau_n)$, starting
+with $U_i^0=(s_i-K)^+$. Integrating \eqref{eq:stencil} over this step gives
+$U_i(\tau_{n+1})-U_i(\tau_n)=\int_{\tau_n}^{\tau_{n+1}}(\op_h U(\tau))_i\,d\tau$.
+The two methods use different approximations to this integral.
+
+\textbf{Crank--Nicolson} averages the slopes at the two ends of the step
+(the trapezoidal rule). It is second-order accurate in time for a smooth
+solution. Using the three coefficients from \eqref{eq:stencil} gives the following
+update and its tridiagonal row.
+\begin{align*}
+ \frac{U_i^{n+1}-U_i^n}{\delta}
+ &=\tfrac12\bigl[(\op_hU^{n+1})_i+(\op_hU^n)_i\bigr],\\[2pt]
+ -\tfrac{\delta}{2}a_i U_{i-1}^{n+1}
+ +(1-\tfrac{\delta}{2}b_i)U_i^{n+1}
+ -\tfrac{\delta}{2}c_i U_{i+1}^{n+1}
+ &=\tfrac{\delta}{2}a_i U_{i-1}^{n}
+ +(1+\tfrac{\delta}{2}b_i)U_i^{n}
+ +\tfrac{\delta}{2}c_i U_{i+1}^{n}.
+\end{align*}
+
+\textbf{Backward Euler} uses the slope at the new time alone (the right
+endpoint rule). It is first-order accurate in time. Its row is
+\begin{align*}
+ \frac{U_i^{n+1}-U_i^n}{\delta}&=(\op_hU^{n+1})_i,\\[2pt]
+ -\delta a_i U_{i-1}^{n+1}
+ +(1-\delta b_i)U_i^{n+1}
+ -\delta c_i U_{i+1}^{n+1} &= U_i^n .
+\end{align*}
+
+\textbf{Tridiagonal solve and boundaries.}
+With $\theta=1/2$ for Crank--Nicolson and $\theta=1$ for backward Euler,
+the lower, main, and upper diagonals of the interior system are
+$-\theta\delta a_i$, $1-\theta\delta b_i$, and $-\theta\delta c_i$.
+The two boundary values are prescribed by \eqref{eq:bc}. For example, put
+$g^n=S_{\max}e^{-q\tau_n}-Ke^{-r\tau_n}$. In the last interior row
+($i=M-1$), the boundary adds the following term to the right-hand side,
+\[
+ \begin{cases}
+ \tfrac{\delta}{2} c_{M-1}(g^n+g^{n+1}), & \text{Crank--Nicolson},\\
+ \delta c_{M-1}g^{n+1}, & \text{backward Euler}.
+ \end{cases}
+\]
+The reference code includes the old boundary when it evaluates the old-time
+stencil. It then adds the new boundary explicitly to the right-hand side.
+The left call boundary is zero.
+
+\textbf{Time steps used in the code.}
+With nominal step $k=T/N$, the solver replaces each of the first two
+intervals by two backward Euler half-steps, then uses full Crank--Nicolson
+steps. Both phases have $\theta\delta=k/2$ and use the same tridiagonal
+matrix. The work is $O(MN)$ and the storage is $O(M)$.
+
+\clearpage
+\section{Stability of the centered scheme}\label{sec:stability}
+For two solutions with the same boundary data, their difference $e$ satisfies
+$de/d\tau=Ae$, where $A$ is the interior tridiagonal matrix from \eqref{eq:stencil}.
+
+\subsection*{Does the spatial stencil produce growing modes?}
+The diffusion and drift terms give $a_i=D_i-B_i$ and $c_i=D_i+B_i$.
+Both neighboring coefficients are nonnegative precisely when
+\[
+ D_i\ge |B_i| \qquad\Longleftrightarrow\qquad
+ \sigma^2 i\ge |r-q|,\qquad i=1,\ldots,M-1 .
+\]
+The most restrictive node is $i=1$. Here $\sigma=0.20$, $r=0.05$, and
+$q=0.02$, so $\sigma^2=0.04>|r-q|=0.03$. Keep centered differences at every node.
+With these
+signs, the sum of the magnitudes of the interior off-diagonal entries is at
+most $a_i+c_i$. Thus each Gershgorin disk has right edge at most
+$b_i+a_i+c_i=-r$. For $r\ge0$ every eigenvalue $\lambda$ has
+$\operatorname{Re}\lambda\le0$.
+
+\textbf{When to upwind.} If $\sigma^2 i<|r-q|$, upwinding the drift in
+that row restores nonnegative neighbor coefficients. Moving the drift to the
+left of the PDE gives transport speed $-(r-q)s_i$. Use $(U_{i+1}-U_i)/h$
+for $r>q$ and $(U_i-U_{i-1})/h$ for $r<q$. Only the switched drift terms
+become first-order accurate. The second derivative stays centered.
+
+\subsection*{How much of an error survives a time step?}
+For an eigenmode of $A$, let $z=\delta\lambda$. Substitution into the two
+time updates gives the following factors for its amplitude after one step,
+\[
+ G_{\rm BE}(z)=\frac{1}{1-z},\qquad
+ G_{\rm CN}(z)=\frac{1+z/2}{1-z/2}.
+\]
+Both satisfy $|G(z)|\le1$ throughout the left half-plane, for any step
+$\delta>0$. This is A-stability. With the strictly positive neighbor
+coefficients in this example, $A$ is diagonally similar to a symmetric
+tridiagonal matrix with off-diagonals $\sqrt{c_i a_{i+1}}$. Thus the modal
+bound gives contraction in the corresponding weighted Euclidean norm.
+
+For a real $z<-2$, Crank--Nicolson reverses the sign of the mode. On the
+$M=400$, $N=16$, $T=1$ test grid, the most negative eigenvalue is
+approximately $-12{,}257$ per year. At $\delta=1/16$ year, one full
+Crank--Nicolson step multiplies that mode by $-0.9948$, while one full
+backward Euler step multiplies it by $0.00130$. A payoff kink excites these
+short-wavelength errors. Their slow decay explains the gamma oscillations
+on page~\pageref{sec:gamma} and the use of backward Euler at startup \cite{giles}.
+
+\subsection*{When does the update preserve nonnegative prices?}
+A monotone update preserves the ordering of two sets of payoff and boundary
+data. Under the same spatial sign condition and $r\ge0$, the implicit matrix
+$I-\theta\delta A$ is strictly diagonally dominant with positive diagonal,
+nonpositive off-diagonals, and nonnegative inverse. Backward Euler therefore
+preserves nonnegativity for any step. For Crank--Nicolson, a sufficient
+condition is that the old-time diagonal also be nonnegative at every node,
+\[
+ 1+\tfrac{\delta}{2}b_i\ge0\quad\text{for all }i
+ \quad\Longleftrightarrow\quad
+ \delta\le\frac{2}{\sigma^2(M-1)^2+r}.
+\]
+For $M=400$ the positivity bound is $0.000314$ years. Larger steps can still
+be stable and can give inaccurate gamma near the strike.
+
+\clearpage
+\section{Reference implementation}
+The Python function below takes annualized rates and volatility in decimal
+units, $T$ in years, $S_{\max}>K$, and integer counts $M\ge3$, $N\ge1$.
+At $t=0$, \texttt{spot[i]} holds the share price $s_i$ and
+\texttt{value[i]} approximates the call price $V(s_i,0)$. The three rows of
+\texttt{band} follow SciPy's upper, main, and lower diagonal storage order.
+
+\begin{lstlisting}
+import numpy as np
+from scipy.linalg import solve_banded
+
+def call_grid(K, r, q, sigma, T, Smax, M, N, damped=True):
+    """Return spot nodes and European call values at time zero."""
+    spot = np.linspace(0.0, Smax, M + 1)
+    value = np.maximum(spot - K, 0.0)
+    i = np.arange(1, M, dtype=float)
+    diffusion = 0.5 * (sigma * i)**2
+    drift = 0.5 * (r - q) * i
+    a = diffusion - drift
+    b = -2.0 * diffusion - r
+    c = diffusion + drift
+
+    dt = T / N
+    half = 0.5 * dt
+    band = np.zeros((3, M - 1))
+    band[0, 1:] = -half * c[:-1]    # upper diagonal
+    band[1, :]  = 1.0 - half * b    # main diagonal
+    band[2, :-1] = -half * a[1:]    # lower diagonal
+
+    startup = min(2, N) if damped else 0
+    phases = [(2 * startup, half, 1.0), (N - startup, dt, 0.5)]
+    tau = 0.0
+    for count, step, theta in phases:
+        for _ in range(count):
+            tau += step
+            old_op = a*value[:-2] + b*value[1:-1] + c*value[2:]
+            rhs = value[1:-1] + (1.0 - theta) * step * old_op
+            upper = Smax*np.exp(-q*tau) - K*np.exp(-r*tau)
+            rhs[-1] += half * c[-1] * upper
+            value[1:-1] = solve_banded((1, 1), band, rhs)
+            value[-1] = upper
+    return spot, value
+\end{lstlisting}
+
+For a stock trading at $S_0=\$100$ today, evaluate the curve at that spot.
+Linear interpolation also works for an observed price between grid nodes.
+\begin{lstlisting}
+spot, value = call_grid(100, 0.05, 0.02, 0.20, 1.0, 400, 320, 80)
+print(f"{np.interp(100.0, spot, value):.8f}")  # 9.22311984
+\end{lstlisting}
+
+\clearpage
+\section{Verification against the European solution}\label{sec:verify}
+For $S>0$ and $\tau>0$, let $\Phi$ and $\phi$ denote the standard normal
+distribution function and density. The analytic call price and its first two
+spot derivatives are \cite{blackscholes,merton}
+\begin{align}
+ d_1 &= \frac{\log(S/K)+(r-q+\sigma^2/2)\tau}{\sigma\sqrt{\tau}},
+ &d_2 &= d_1-\sigma\sqrt{\tau},\notag\\
+ C &= S e^{-q\tau}\Phi(d_1)-K e^{-r\tau}\Phi(d_2),\qquad
+ &\Delta &= e^{-q\tau}\Phi(d_1),\qquad
+ \Gamma = \frac{e^{-q\tau}\phi(d_1)}{S\sigma\sqrt{\tau}}. \label{eq:closed}
+\end{align}
+Take $S_0=K=100$, $r=0.05$, $q=0.02$, $\sigma=0.20$, and $T=1$. At $t=0$,
+\[
+ C=9.22700551,\qquad \Delta=0.58685115,\qquad \Gamma=0.01895058 .
+\]
+Set $S_{\max}=400$ and refine space and time together. The strike is a grid
+node on every mesh. The price error is $E=|U_i-C|$ and the observed order is
+$p=\log_2(E_{\mathrm{coarse}}/E_{\mathrm{fine}})$. Delta and gamma below use
+centered differences of the computed prices.
+\begin{center}
+\begin{tabular}{rrrrrrr}
+\toprule
+$M$ & $N$ & Price at $K$ & $E$ & $p$ & Delta & Gamma\\
+\midrule
+ 80 &  20 & 9.16412966 & 0.06287584 &       & 0.58547615 & 0.01913438\\
+160 &  40 & 9.21142861 & 0.01557690 & 2.013 & 0.58651242 & 0.01899533\\
+320 &  80 & 9.22311984 & 0.00388567 & 2.003 & 0.58676676 & 0.01896170\\
+640 & 160 & 9.22603462 & 0.00097089 & 2.001 & 0.58683007 & 0.01895335\\
+\bottomrule
+\end{tabular}
+\end{center}
+Halving both spacings reduces the price error by about four on these meshes.
+To reproduce the measurements, run this block after the function on the
+preceding page.
+\begin{lstlisting}
+from scipy.special import ndtr
+
+d1 = (0.05 - 0.02 + 0.20**2 / 2) / 0.20   # S = K, T = 1
+exact = 100*(np.exp(-0.02)*ndtr(d1) - np.exp(-0.05)*ndtr(d1-0.20))
+previous = None
+for M in (80, 160, 320, 640):
+    N = M // 4
+    s, v = call_grid(100, 0.05, 0.02, 0.20, 1, 400, M, N)
+    i, h = M // 4, s[1] - s[0]
+    delta = (v[i+1] - v[i-1]) / (2*h)
+    gamma = (v[i+1] - 2*v[i] + v[i-1]) / h**2
+    error = abs(v[i] - exact)
+    order = np.log2(previous/error) if previous is not None else None
+    print(M, N, v[i], error, order, delta, gamma)
+    previous = error
+\end{lstlisting}
+
+\textbf{Domain check.} Holding $h=1.25$ and $N=80$ fixed while increasing
+$(S_{\max},M)$ from $(400,320)$ to $(600,480)$ gives $9.22311984$ at the
+strike in both runs. The far boundary is immaterial at the displayed precision
+for this spot and parameter set. Keeping $h$ fixed isolates the effect of
+moving the boundary.
+
+\clearpage
+\section{A tougher test near the strike}\label{sec:gamma}
+Keep the same contract and use $M=400$, $N=16$, and $S_{\max}=400$. This grid
+has fine spot resolution and relatively coarse time steps. The price at the strike
+is $9.19105$ with plain Crank--Nicolson. Differentiating that price curve twice
+gives a gamma of $0.12833$ at the strike and negative values on both adjacent
+nodes. A European call in this model is convex. Its analytic gamma in
+\eqref{eq:closed} is positive for every $S>0$.
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[width=0.95\linewidth,height=5.9cm,
+  xlabel={Stock price $S$ (dollars per share)},ylabel={Gamma},xmin=90,xmax=110,ymin=-0.071,ymax=0.143,
+  xtick={90,95,100,105,110},ytick={-0.05,0,0.05,0.10},
+  scaled y ticks=false,yticklabel style={/pgf/number format/fixed},
+  grid=major,grid style={gray!20},axis line style={gray!60},
+  tick label style={font=\small},label style={font=\small},
+  legend style={at={(0.02,0.98)},anchor=north west,draw=none,
+    fill=white,fill opacity=0.9,text opacity=1,font=\footnotesize},
+  legend cell align=left]
+\pgfplotstableread{
+S plain damped exact
+90 0.02088670 0.02092494 0.02090807
+91 0.02100435 0.02098389 0.02096495
+92 0.02111740 0.02097902 0.02095835
+93 0.02107294 0.02091254 0.02089035
+94 0.02049711 0.02078705 0.02076351
+95 0.01925416 0.02060535 0.02058076
+96 0.01918115 0.02037039 0.02034537
+97 0.02587238 0.02008550 0.02006086
+98 0.03622408 0.01975507 0.01973095
+99 -0.05523147 0.01938422 0.01935954
+100 0.12833142 0.01897635 0.01895058
+101 -0.05554663 0.01853157 0.01850810
+102 0.03330428 0.01805789 0.01803613
+103 0.02371339 0.01755973 0.01753863
+104 0.01638372 0.01703994 0.01701950
+105 0.01518395 0.01650181 0.01648252
+106 0.01546162 0.01594912 0.01593135
+107 0.01541950 0.01538559 0.01536944
+108 0.01495521 0.01481467 0.01480011
+109 0.01431871 0.01423947 0.01422644
+110 0.01367208 0.01366285 0.01365132
+}\gammagrid
+\addplot[color=rust,thick,mark=*,mark size=1pt] table[x=S,y=plain]{\gammagrid};
+\addlegendentry{Crank--Nicolson}
+\addplot[color=accent,very thick] table[x=S,y=damped]{\gammagrid};
+\addlegendentry{With backward Euler startup}
+\addplot[only marks,mark=o,mark size=2pt,mark repeat=3,black]
+  table[x=S,y=exact]{\gammagrid};
+\addlegendentry{Analytic}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+With four backward Euler half-steps at startup, gamma at the strike is
+$0.01898$, within $0.00003$ of the analytic value. The figure can be reproduced
+by differencing the prices from \texttt{call\_grid} with
+\texttt{damped=False} and \texttt{damped=True} on the specified grid.
+
+\subsection*{Changing the contract}
+For a European put, the same operator acts on $\pos{K-S}$, with left boundary
+$Ke^{-r\tau}$ and right boundary approximately zero. An independent check is
+put--call parity, $C-P=Se^{-q\tau}-Ke^{-r\tau}$. For an American put, the
+holder may exercise at any time. If $H(S)=\pos{K-S}$, the time-to-expiry
+form becomes $\min(u-H,\,u_\tau-\op u)=0$. The price equals $H$ in the
+exercise region and solves the PDE in the continuation region. Forsyth and
+Vetzal develop a penalty solver for that constraint \cite{forsyth}. For
+options on several stocks, correlations introduce mixed spatial derivatives.
+Kim et al. give worked implementations \cite{kim}.
+
+\begingroup
+\small
+\begin{thebibliography}{9}
+\setlength{\itemsep}{1pt}
+\bibitem{blackscholes} F. Black and M. Scholes (1973).
+\href{https://doi.org/10.1086/260062}{The pricing of options and corporate liabilities}.
+\emph{Journal of Political Economy}, 81, 637--654.
+\bibitem{merton} R. C. Merton (1973).
+\href{https://doi.org/10.2307/3003143}{Theory of rational option pricing}.
+\emph{Bell Journal of Economics and Management Science}, 4, 141--183.
+\bibitem{giles} M. B. Giles and R. Carter (2006).
+\href{https://people.maths.ox.ac.uk/~gilesm/files/giles_carter.pdf}{Convergence analysis of Crank--Nicolson and Rannacher time-marching}.
+\emph{Journal of Computational Finance}, 9(4), 89--112.
+\bibitem{forsyth} P. A. Forsyth and K. R. Vetzal (2002).
+\href{https://doi.org/10.1137/S1064827500382324}{Quadratic convergence for valuing American options using a penalty method}.
+\emph{SIAM Journal on Scientific Computing}, 23, 2095--2122.
+\bibitem{kim} S. Kim, D. Jeong, C. Lee and J. Kim (2020).
+\href{https://doi.org/10.3390/math8030391}{Finite difference method for the multi-asset Black--Scholes equations}.
+\emph{Mathematics}, 8(3), 391.
+\end{thebibliography}
+\endgroup
+\end{document}
